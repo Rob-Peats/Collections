@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Peats Pickups</title>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --red:    #dc2626;
+    --red-bg: #fef2f2;
+    --red-border: #fca5a5;
+    --amber:  #d97706;
+    --amber-bg: #fffbeb;
+    --amber-border: #fcd34d;
+    --green:  #16a34a;
+    --green-bg: #f0fdf4;
+    --green-border: #86efac;
+    --navy:   #1e3a5f;
+    --navy-light: #2d5480;
+    --bg:     #f1f5f9;
+    --card:   #ffffff;
+    --text:   #1e293b;
+    --muted:  #64748b;
+    --border: #e2e8f0;
+    --radius: 10px;
+  }
+
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: var(--bg); color: var(--text); min-height: 100vh; }
+
+  /* ── OVERLAYS ── */
+  .overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.55); display: flex; align-items: center; justify-content: center; z-index: 100; }
+  .overlay-card { background: var(--card); border-radius: 16px; padding: 40px 36px; max-width: 520px; width: 90%; box-shadow: 0 20px 60px rgba(0,0,0,0.25); }
+  .overlay-card h2 { font-size: 1.5rem; color: var(--navy); margin-bottom: 8px; }
+  .overlay-card p  { color: var(--muted); margin-bottom: 20px; line-height: 1.6; font-size: 0.9rem; }
+  .overlay-card ol { padding-left: 18px; color: var(--muted); font-size: 0.875rem; line-height: 2; margin-bottom: 20px; }
+  .overlay-card ol li strong { color: var(--text); }
+  .overlay-card pre { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; font-size: 0.8rem; color: #334155; margin-bottom: 20px; white-space: pre-wrap; word-break: break-all; }
+  .overlay-card a { color: #2563eb; text-decoration: none; }
+  .overlay-card a:hover { text-decoration: underline; }
+
+  /* ── BUTTONS ── */
+  .btn { display: inline-flex; align-items: center; gap: 7px; padding: 10px 20px; border-radius: 8px; border: none; font-size: 0.9rem; font-weight: 600; cursor: pointer; transition: all 0.15s; }
+  .btn-primary { background: var(--navy); color: #fff; }
+  .btn-primary:hover { background: var(--navy-light); }
+  .btn-outline { background: transparent; border: 2px solid var(--navy); color: var(--navy); }
+  .btn-outline:hover { background: var(--navy); color: #fff; }
+  .btn-sm { padding: 6px 12px; font-size: 0.8rem; border-radius: 6px; }
+
+  /* Name input */
+  .name-input { width: 100%; padding: 12px 14px; border: 2px solid var(--border); border-radius: 8px; font-size: 1rem; margin-bottom: 16px; outline: none; transition: border-color 0.15s; }
+  .name-input:focus { border-color: var(--navy); }
+
+  /* ── HEADER ── */
+  header { background: var(--navy); color: #fff; padding: 0 24px; height: 60px; display: flex; align-items: center; gap: 12px; position: sticky; top: 0; z-index: 50; box-shadow: 0 2px 8px rgba(0,0,0,0.2); }
+  header .logo { font-size: 1.25rem; font-weight: 700; letter-spacing: -0.3px; }
+  header .logo span { color: #fbbf24; }
+  header .spacer { flex: 1; }
+  header .huser { font-size: 0.85rem; color: #cbd5e1; }
+  header .hdate { font-size: 0.85rem; color: #94a3b8; }
+  .conn-dot { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; display: inline-block; transition: background 0.3s; }
+  .conn-dot.online { background: #4ade80; }
+  .conn-dot.offline { background: #f87171; }
+
+  /* ── MAIN ── */
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 20px 40px; }
+
+  /* ── IMPORT ZONE ── */
+  .import-zone { border: 2px dashed #cbd5e1; border-radius: var(--radius); padding: 28px 20px; text-align: center; cursor: pointer; transition: all 0.2s; background: var(--card); height: 100%; }
+  .import-zone:hover, .import-zone.drag-over { border-color: var(--navy); background: #f0f4ff; }
+  .import-zone .iz-icon { font-size: 2rem; margin-bottom: 8px; }
+  .import-zone p { color: var(--muted); font-size: 0.9rem; margin-bottom: 12px; }
+  .import-zone input[type=file] { display: none; }
+
+  /* ── STATS ── */
+  .stats { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; }
+  .stat-card { flex: 1; min-width: 120px; background: var(--card); border-radius: var(--radius); padding: 16px 18px; display: flex; align-items: center; gap: 12px; border: 1px solid var(--border); box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .stat-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; }
+  .stat-dot.red    { background: var(--red); }
+  .stat-dot.amber  { background: var(--amber); }
+  .stat-dot.green  { background: var(--green); }
+  .stat-label { font-size: 0.8rem; color: var(--muted); }
+  .stat-num { font-size: 1.4rem; font-weight: 700; color: var(--text); line-height: 1; }
+
+  /* ── SECTION HEADER ── */
+  .section-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+  .section-header h2 { font-size: 1rem; font-weight: 700; color: var(--text); }
+
+  /* ── ORDER CARD ── */
+  .order-card { background: var(--card); border-radius: var(--radius); border: 1px solid var(--border); margin-bottom: 10px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05); transition: box-shadow 0.2s; }
+  .order-card:hover { box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+  .order-card.status-red    { border-left: 4px solid var(--red); }
+  .order-card.status-amber  { border-left: 4px solid var(--amber); }
+  .order-card.status-green  { border-left: 4px solid var(--green); }
+
+  .order-inner { display: flex; align-items: center; gap: 12px; padding: 14px 16px; flex-wrap: wrap; }
+
+  .oc-sor   { font-weight: 700; font-size: 0.95rem; min-width: 110px; color: var(--navy); }
+  .oc-acc   { font-size: 0.875rem; color: var(--muted); min-width: 80px; }
+  .oc-date  { font-size: 0.8rem; color: var(--muted); min-width: 90px; }
+  .oc-val   { font-size: 0.875rem; font-weight: 600; min-width: 80px; text-align: right; }
+
+  /* Pickup time */
+  .oc-time-wrap { display: flex; align-items: center; gap: 6px; min-width: 120px; }
+  .oc-time-label { font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+  .oc-time-input { border: 1.5px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 0.85rem; width: 90px; outline: none; transition: border-color 0.15s; }
+  .oc-time-input:focus { border-color: var(--navy); }
+
+  /* Traffic lights */
+  .tl-group { display: flex; gap: 6px; margin-left: auto; }
+  .tl-btn { width: 36px; height: 36px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; font-size: 0; transition: all 0.15s; opacity: 0.3; }
+  .tl-btn.tl-red   { background: var(--red); }
+  .tl-btn.tl-amber { background: var(--amber); }
+  .tl-btn.tl-green { background: var(--green); }
+  .tl-btn.active   { opacity: 1; border-color: #fff; box-shadow: 0 0 0 3px currentColor; }
+  .tl-btn.tl-red.active   { box-shadow: 0 0 0 2px var(--red); }
+  .tl-btn.tl-amber.active { box-shadow: 0 0 0 2px var(--amber); }
+  .tl-btn.tl-green.active { box-shadow: 0 0 0 2px var(--green); }
+  .tl-btn:hover { opacity: 0.85; transform: scale(1.1); }
+  .tl-btn.active:hover { opacity: 1; }
+
+  /* Updated-by footer */
+  .oc-footer { padding: 5px 16px 8px; font-size: 0.75rem; color: #94a3b8; border-top: 1px solid #f1f5f9; }
+
+  /* ── EMPTY STATE ── */
+  .empty { text-align: center; padding: 40px; color: var(--muted); }
+  .empty .empty-icon { font-size: 2.5rem; margin-bottom: 10px; }
+  .empty p { font-size: 0.9rem; }
+
+  /* ── COMPLETED SECTION ── */
+  .completed-toggle { cursor: pointer; color: var(--navy); font-size: 0.875rem; display: flex; align-items: center; gap: 6px; border: none; background: none; padding: 0; font-weight: 600; }
+  .completed-toggle .caret { transition: transform 0.2s; display: inline-block; }
+  .completed-toggle.open .caret { transform: rotate(90deg); }
+  #completedList { display: none; margin-top: 10px; }
+  #completedList.visible { display: block; }
+  .order-card.status-green .oc-sor { color: var(--green); }
+
+  /* ── TOAST ── */
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(80px); background: #1e293b; color: #fff; padding: 10px 20px; border-radius: 24px; font-size: 0.875rem; font-weight: 500; z-index: 200; transition: transform 0.3s ease; pointer-events: none; white-space: nowrap; }
+  #toast.show { transform: translateX(-50%) translateY(0); }
+
+  /* ── BOTTOM ROW ── */
+  .bottom-row { display: flex; gap: 16px; margin-top: 28px; align-items: stretch; }
+  .bottom-tile { flex: 1; display: flex; flex-direction: column; }
+  .last-update-tile { background: var(--card); border-radius: var(--radius); border: 1px solid var(--border); padding: 28px 20px; text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center; flex: 1; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
+  .lu-icon { font-size: 2rem; margin-bottom: 8px; }
+  .lu-label { font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; }
+  .lu-time { font-size: 1.3rem; font-weight: 700; color: var(--navy); }
+  .lu-sub { font-size: 0.75rem; color: var(--muted); margin-top: 4px; }
+
+  /* ── NEW-ORDER BANNER ── */
+  #newOrderBanner { display: none; position: fixed; top: 68px; left: 50%; transform: translateX(-50%); background: #1e3a5f; color: #fff; padding: 12px 24px; border-radius: 12px; font-size: 0.9rem; font-weight: 600; z-index: 199; box-shadow: 0 4px 20px rgba(0,0,0,0.3); border: 2px solid #fbbf24; white-space: nowrap; animation: bannerPop 0.3s ease; }
+  @keyframes bannerPop { from { transform: translateX(-50%) scale(0.85); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
+
+  /* ── PAGE FOOTER ── */
+  .page-footer { text-align: center; padding: 20px 20px 30px; font-size: 0.75rem; color: var(--muted); }
+
+  /* ── RESPONSIVE ── */
+  @media (max-width: 600px) {
+    .order-inner { gap: 8px; }
+    .oc-date, .oc-acc { min-width: unset; }
+    .oc-val { min-width: unset; }
+    header { padding: 0 14px; }
+    main { padding: 16px 12px 40px; }
+    .tl-btn { width: 32px; height: 32px; }
+    .bottom-row { flex-direction: column; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════
+     SETUP OVERLAY  (shown when not configured)
+══════════════════════════════════════════ -->
+<div class="overlay" id="setupOverlay" style="display:none">
+  <div class="overlay-card">
+    <h2>🔧 Firebase Setup Required</h2>
+    <p>Peats Pickups uses Firebase for real-time sync across all machines — free, no installation needed for users. Do this <strong>once</strong> to get started:</p>
+    <ol>
+      <li>Go to <a href="https://console.firebase.google.com" target="_blank">console.firebase.google.com</a> and sign in with a Google account</li>
+      <li>Click <strong>Add project</strong> → give it a name (e.g. <em>peats-pickups</em>) → Create</li>
+      <li>In the left menu, click <strong>Build → Realtime Database → Create database</strong></li>
+      <li>Choose <strong>Start in test mode</strong> → Enable</li>
+      <li>Go back to Project Overview → click the <strong>&lt;/&gt;</strong> web icon → Register app</li>
+      <li>Copy the <code>firebaseConfig</code> values into the <strong>FIREBASE CONFIG</strong> section at the top of this HTML file</li>
+    </ol>
+    <p>Then open the file in a browser again — or host it on GitHub Pages for everyone to access by URL.</p>
+    <p><strong>Firebase rules to set</strong> (Realtime Database → Rules tab):</p>
+    <pre>{
+  "rules": {
+    ".read": true,
+    ".write": true
+  }
+}</pre>
+    <p style="font-size:0.8rem;color:#94a3b8">This tool only needs the free Spark plan. No billing info required.</p>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     NAME MODAL
+══════════════════════════════════════════ -->
+<div class="overlay" id="nameModal" style="display:none">
+  <div class="overlay-card" style="max-width:380px">
+    <h2>👋 Welcome</h2>
+    <p>Enter your name so the team can see who updated each order. This is saved on this browser and won't be asked again.</p>
+    <input class="name-input" id="nameInput" type="text" placeholder="Your name (e.g. John)" maxlength="30" autocomplete="off">
+    <button class="btn btn-primary" style="width:100%" onclick="saveName()">Start</button>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     MAIN APP
+══════════════════════════════════════════ -->
+<div id="app" style="display:none">
+
+  <header>
+    <div class="logo">Peats <span>Pickups</span></div>
+    <div class="spacer"></div>
+    <div class="hdate" id="timeDisplay"></div>
+    <span class="conn-dot" id="connDot" title="Firebase connection"></span>
+    <div class="huser" id="userName"></div>
+  </header>
+
+  <main>
+
+    <!-- Stats -->
+    <div class="stats">
+      <div class="stat-card">
+        <div class="stat-dot red"></div>
+        <div>
+          <div class="stat-label">Pending</div>
+          <div class="stat-num" id="statRed">0</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-dot amber"></div>
+        <div>
+          <div class="stat-label">Ready to Collect</div>
+          <div class="stat-num" id="statAmber">0</div>
+        </div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-dot green"></div>
+        <div>
+          <div class="stat-label">Collected Today</div>
+          <div class="stat-num" id="statGreen">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Active orders -->
+    <div class="section-header">
+      <h2>Active Orders</h2>
+    </div>
+    <div id="activeList">
+      <div class="empty"><div class="empty-icon">📋</div><p>No active pickup orders.<br>Import the CSV from the email above.</p></div>
+    </div>
+
+    <!-- Completed log -->
+    <div class="section-header" style="margin-top:28px">
+      <h2>Completed Orders</h2>
+      <button class="completed-toggle" id="completedToggle" onclick="toggleCompleted()">
+        <span class="caret">▶</span> Show today's log
+      </button>
+    </div>
+    <div id="completedList"></div>
+
+    <!-- Bottom row: CSV import + last auto-update tile -->
+    <div class="bottom-row">
+      <div class="bottom-tile">
+        <div class="import-zone" id="importZone" onclick="document.getElementById('csvFile').click()">
+          <div class="iz-icon">📂</div>
+          <p>Drop the Exchequer CSV here, or click to browse<br><small style="color:#94a3b8">Tag 5 orders are added automatically — duplicates are ignored</small></p>
+          <button class="btn btn-outline btn-sm" onclick="event.stopPropagation(); document.getElementById('csvFile').click()">Choose File</button>
+          <input type="file" id="csvFile" accept=".csv,.txt" onchange="handleFileInput(this)">
+        </div>
+      </div>
+      <div class="bottom-tile">
+        <div class="last-update-tile">
+          <div class="lu-icon">🔄</div>
+          <div class="lu-label">Last Auto-Import from Exchequer</div>
+          <div class="lu-time" id="luTime">—</div>
+          <div class="lu-sub" id="luSub">Waiting for data…</div>
+        </div>
+      </div>
+    </div>
+
+  </main>
+
+  <div class="page-footer">© Robert Noonan 2026 &nbsp;·&nbsp; Peats Pickups v1.0</div>
+
+</div>
+
+<!-- New-order alert banner -->
+<div id="newOrderBanner"></div>
+
+<!-- Toast -->
+<div id="toast"></div>
+
+<script>
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  FIREBASE CONFIGURATION                                      ║
+// ║  Replace the empty strings below with your Firebase config.  ║
+// ║  Get these from: Firebase Console → Project Settings → Apps  ║
+// ╚══════════════════════════════════════════════════════════════╝
+const firebaseConfig = {
+  apiKey:            "AIzaSyAPZCE7FFzvLVaPk5hGi13UBFU0yGchHcg",
+  authDomain:        "peats-order-collections.firebaseapp.com",
+  databaseURL:       "https://peats-order-collections-default-rtdb.europe-west1.firebasedatabase.app",
+  projectId:         "peats-order-collections",
+  storageBucket:     "peats-order-collections.firebasestorage.app",
+  messagingSenderId: "901669297141",
+  appId:             "1:901669297141:web:417ddbd40d7dff113b9ebc"
+};
+
+// ── SETTINGS ────────────────────────────────────────────────────
+const HIDE_COMPLETED_AFTER_HOURS = 2;  // Green orders leave the main list after this many hours
+
+// ════════════════════════════════════════════════════════════════
+// INIT
+// ════════════════════════════════════════════════════════════════
+let db, ordersRef, userName = '', todayKey = '';
+let knownKeys = null; // null on first load — no alert on initial data
+
+function init() {
+  if (!firebaseConfig.apiKey) {
+    document.getElementById('setupOverlay').style.display = 'flex';
+    return;
+  }
+  const now = new Date();
+  todayKey = now.toISOString().split('T')[0]; // "2026-08-28"
+
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.database();
+  ordersRef = db.ref('pickups/' + todayKey);
+
+  // Track online/offline
+  db.ref('.info/connected').on('value', snap => {
+    const dot = document.getElementById('connDot');
+    if (snap.val() === true) {
+      dot.classList.add('online'); dot.classList.remove('offline');
+      dot.title = 'Connected';
+    } else {
+      dot.classList.add('offline'); dot.classList.remove('online');
+      dot.title = 'Reconnecting…';
+    }
+  });
+
+  userName = localStorage.getItem('peats_pickups_name') || '';
+  if (!userName) {
+    document.getElementById('nameModal').style.display = 'flex';
+    setTimeout(() => document.getElementById('nameInput').focus(), 100);
+  } else {
+    startApp();
+  }
+}
+
+function saveName() {
+  const val = document.getElementById('nameInput').value.trim();
+  if (!val) { document.getElementById('nameInput').style.border = '2px solid var(--red)'; return; }
+  userName = val;
+  localStorage.setItem('peats_pickups_name', userName);
+  document.getElementById('nameModal').style.display = 'none';
+  startApp();
+}
+document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && document.getElementById('nameModal').style.display !== 'none') saveName();
+});
+
+function startApp() {
+  document.getElementById('app').style.display = 'block';
+  document.getElementById('userName').textContent = userName;
+  updateTime();
+  setInterval(updateTime, 30000);
+
+  // Drag & drop
+  const zone = document.getElementById('importZone');
+  zone.addEventListener('dragover',  e => { e.preventDefault(); zone.classList.add('drag-over'); });
+  zone.addEventListener('dragleave', ()  => zone.classList.remove('drag-over'));
+  zone.addEventListener('drop',      e  => { e.preventDefault(); zone.classList.remove('drag-over'); const f = e.dataTransfer.files[0]; if (f) readCSV(f); });
+
+  // Listen to Firebase (real-time)
+  ordersRef.on('value', snap => {
+    renderOrders(snap.val() || {});
+  });
+}
+
+function updateTime() {
+  const now = new Date();
+  document.getElementById('timeDisplay').textContent =
+    now.toLocaleDateString('en-IE', { weekday:'short', day:'numeric', month:'short' }) + ' · ' +
+    now.toLocaleTimeString('en-IE', { hour:'2-digit', minute:'2-digit' });
+}
+
+// ════════════════════════════════════════════════════════════════
+// CSV PARSING
+// ════════════════════════════════════════════════════════════════
+function handleFileInput(input) {
+  if (input.files[0]) readCSV(input.files[0]);
+  input.value = '';
+}
+
+function readCSV(file) {
+  const reader = new FileReader();
+  reader.onload = e => parseCSV(e.target.result);
+  reader.readAsText(file);
+}
+
+function parseCSV(text) {
+  const rows = text.trim().split('\n');
+  if (rows.length < 2) { showToast('CSV appears empty'); return; }
+
+  // Parse header
+  const header = parseRow(rows[0]).map(h => h.trim().replace(/"/g,'').trim().toUpperCase());
+  const colDate   = header.indexOf('THDATE');
+  const colRef    = header.indexOf('THOURREF');
+  const colAcc    = header.indexOf('THACC');
+  const colVal    = header.indexOf('THORDOS');
+  const colTag    = header.indexOf('THTAGNO');
+
+  if (colRef === -1 || colTag === -1) { showToast('⚠️ Unrecognised CSV format'); return; }
+
+  let added = 0, skipped = 0;
+  const promises = [];
+
+  for (let i = 1; i < rows.length; i++) {
+    const cols = parseRow(rows[i]);
+    if (!cols || cols.length < 3) continue;
+    const tag = parseFloat(cols[colTag]);
+    if (tag !== 5) { skipped++; continue; }
+
+    const sor   = (cols[colRef] || '').replace(/"/g,'').trim();
+    const date  = (cols[colDate] || '').replace(/"/g,'').trim();
+    const acc   = (cols[colAcc]  || '').replace(/"/g,'').trim();
+    const val   = parseFloat(cols[colVal]) || 0;
+    if (!sor) continue;
+
+    // Check if already exists, only add new ones
+    const key = sor.replace(/[.#$\[\]]/g,'_');
+    promises.push(
+      ordersRef.child(key).once('value').then(snap => {
+        if (!snap.exists()) {
+          return ordersRef.child(key).set({
+            sor, date, acc, val,
+            status:      'red',
+            pickupTime:  '',
+            importedBy:  userName,
+            importedAt:  Date.now(),
+            updatedBy:   '',
+            updatedAt:   0,
+            completedAt: 0
+          }).then(() => { added++; });
+        }
+      })
+    );
+  }
+
+  Promise.all(promises).then(() => {
+    if (added > 0) showToast(`✅ ${added} pickup order${added > 1 ? 's' : ''} added`);
+    else           showToast('ℹ️ No new Tag 5 orders found');
+  });
+}
+
+function parseRow(row) {
+  // Simple CSV parser — handles quoted fields
+  const result = [];
+  let cur = '', inQ = false;
+  for (let i = 0; i < row.length; i++) {
+    const c = row[i];
+    if (c === '"') { inQ = !inQ; }
+    else if (c === ',' && !inQ) { result.push(cur); cur = ''; }
+    else cur += c;
+  }
+  result.push(cur);
+  return result;
+}
+
+// ════════════════════════════════════════════════════════════════
+// RENDER
+// ════════════════════════════════════════════════════════════════
+function renderOrders(data) {
+  const now   = Date.now();
+  const limit = HIDE_COMPLETED_AFTER_HOURS * 3600000;
+
+  const active    = [];
+  const completed = [];
+
+  Object.entries(data).forEach(([key, o]) => {
+    if (!o) return;
+    if (o.status === 'green' && o.completedAt && (now - o.completedAt) > limit) {
+      completed.push({ key, ...o });
+    } else {
+      active.push({ key, ...o });
+    }
+  });
+
+  // Sort active: red first, then amber, then green; within each by pickupTime
+  const order = { red: 0, amber: 1, green: 2 };
+  active.sort((a, b) => {
+    const sd = (order[a.status] || 0) - (order[b.status] || 0);
+    if (sd !== 0) return sd;
+    return (a.pickupTime || '99:99').localeCompare(b.pickupTime || '99:99');
+  });
+  completed.sort((a, b) => b.completedAt - a.completedAt);
+
+  // Stats
+  const nRed   = active.filter(o => o.status === 'red').length;
+  const nAmber = active.filter(o => o.status === 'amber').length;
+  const nGreen = completed.length + active.filter(o => o.status === 'green').length;
+  document.getElementById('statRed').textContent   = nRed;
+  document.getElementById('statAmber').textContent = nAmber;
+  document.getElementById('statGreen').textContent = nGreen;
+
+  // Active list
+  const aEl = document.getElementById('activeList');
+  if (active.length === 0) {
+    aEl.innerHTML = `<div class="empty"><div class="empty-icon">✅</div><p>All clear — no active orders.</p></div>`;
+  } else {
+    aEl.innerHTML = active.map(o => orderCard(o)).join('');
+  }
+
+  // Completed list
+  const cEl = document.getElementById('completedList');
+  if (completed.length === 0) {
+    cEl.innerHTML = `<div class="empty" style="padding:20px"><p>No completed orders yet today.</p></div>`;
+  } else {
+    cEl.innerHTML = completed.map(o => orderCard(o, true)).join('');
+  }
+
+  // ── Last auto-import tile ──────────────────────────────────────
+  let lastAutoAt = 0;
+  Object.values(data).forEach(o => {
+    if (o && o.importedBy === 'Auto' && o.importedAt > lastAutoAt) lastAutoAt = o.importedAt;
+  });
+  const luTime = document.getElementById('luTime');
+  const luSub  = document.getElementById('luSub');
+  if (lastAutoAt) {
+    const d = new Date(lastAutoAt);
+    luTime.textContent = d.toLocaleTimeString('en-IE', { hour:'2-digit', minute:'2-digit' });
+    luSub.textContent  = d.toLocaleDateString('en-IE', { weekday:'short', day:'numeric', month:'short' });
+  } else {
+    luTime.textContent = '—';
+    luSub.textContent  = 'No auto-import today yet';
+  }
+
+  // ── New-order alert ────────────────────────────────────────────
+  const currentKeys = new Set(Object.keys(data));
+  if (knownKeys !== null) {
+    const arrivals = [...currentKeys].filter(k => !knownKeys.has(k))
+      .map(k => data[k]).filter(Boolean);
+    if (arrivals.length > 0) {
+      const sorList = arrivals.map(o => o.sor).join(', ');
+      showNewOrderBanner(`🔔 New order${arrivals.length > 1 ? 's' : ''} arrived: ${sorList}`);
+      playAlert();
+    }
+  }
+  knownKeys = currentKeys;
+}
+
+function orderCard(o, dimmed = false) {
+  const fmtVal  = '€' + (o.val || 0).toFixed(2);
+  const byLine  = o.updatedBy  ? `Updated by <strong>${esc(o.updatedBy)}</strong> at ${fmtTime(o.updatedAt)}` : `Added by <strong>${esc(o.importedBy)}</strong> at ${fmtTime(o.importedAt)}`;
+  const opacity = dimmed ? 'opacity:0.65;' : '';
+  return `
+<div class="order-card status-${o.status}" style="${opacity}">
+  <div class="order-inner">
+    <div class="oc-sor">${esc(o.sor)}</div>
+    <div class="oc-acc">${esc(o.acc)}</div>
+    <div class="oc-date">${esc(o.date)}</div>
+    <div class="oc-val">${fmtVal}</div>
+    <div class="oc-time-wrap">
+      <span class="oc-time-label">Pickup:</span>
+      <input class="oc-time-input" type="time" value="${esc(o.pickupTime || '')}"
+        onchange="updatePickupTime('${esc(o.key)}', this.value)"
+        onclick="event.stopPropagation()" title="Set pickup time">
+    </div>
+    <div class="tl-group">
+      <button class="tl-btn tl-red   ${o.status === 'red'   ? 'active' : ''}" title="Pending — nothing done yet"   onclick="updateStatus('${esc(o.key)}', 'red')"></button>
+      <button class="tl-btn tl-amber ${o.status === 'amber' ? 'active' : ''}" title="Ready for collection"         onclick="updateStatus('${esc(o.key)}', 'amber')"></button>
+      <button class="tl-btn tl-green ${o.status === 'green' ? 'active' : ''}" title="Collected — order complete"   onclick="updateStatus('${esc(o.key)}', 'green')"></button>
+    </div>
+  </div>
+  <div class="oc-footer">${byLine}</div>
+</div>`;
+}
+
+function esc(s) {
+  if (s == null) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+function fmtTime(ts) {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleTimeString('en-IE', { hour:'2-digit', minute:'2-digit' });
+}
+
+// ════════════════════════════════════════════════════════════════
+// STATUS & PICKUP TIME UPDATES
+// ════════════════════════════════════════════════════════════════
+function updateStatus(key, status) {
+  const update = { status, updatedBy: userName, updatedAt: Date.now() };
+  if (status === 'green') update.completedAt = Date.now();
+  if (status !== 'green') update.completedAt = 0;
+  ordersRef.child(key).update(update);
+  const labels = { red: 'Marked Pending', amber: '🟡 Ready for collection', green: '✅ Collected' };
+  showToast(labels[status] || 'Updated');
+}
+
+function updatePickupTime(key, time) {
+  ordersRef.child(key).update({ pickupTime: time, updatedBy: userName, updatedAt: Date.now() });
+}
+
+// ════════════════════════════════════════════════════════════════
+// COMPLETED TOGGLE
+// ════════════════════════════════════════════════════════════════
+function toggleCompleted() {
+  const list   = document.getElementById('completedList');
+  const toggle = document.getElementById('completedToggle');
+  const open   = list.classList.toggle('visible');
+  toggle.classList.toggle('open', open);
+  toggle.querySelector('.caret').textContent = open ? '▼' : '▶';
+  toggle.childNodes[2].textContent = open ? ' Hide log' : ' Show today\'s log';
+}
+
+// ════════════════════════════════════════════════════════════════
+// TOAST
+// ════════════════════════════════════════════════════════════════
+let toastTimer;
+function showToast(msg, duration = 2800) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), duration);
+}
+
+// ════════════════════════════════════════════════════════════════
+// NEW-ORDER BANNER + AUDIO ALERT
+// ════════════════════════════════════════════════════════════════
+let bannerTimer;
+function showNewOrderBanner(msg) {
+  const b = document.getElementById('newOrderBanner');
+  b.textContent = msg;
+  b.style.display = 'block';
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => { b.style.display = 'none'; }, 6000);
+}
+
+function playAlert() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    // Three quick ascending beeps
+    [[880, 0], [1100, 0.18], [1320, 0.36]].forEach(([freq, delay]) => {
+      const osc  = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const t = ctx.currentTime + delay;
+      gain.gain.setValueAtTime(0.35, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.28);
+      osc.start(t);
+      osc.stop(t + 0.28);
+    });
+  } catch(e) { /* audio blocked — silent fallback */ }
+}
+
+// ════════════════════════════════════════════════════════════════
+// GO
+// ════════════════════════════════════════════════════════════════
+init();
+</script>
+</body>
+</html>
